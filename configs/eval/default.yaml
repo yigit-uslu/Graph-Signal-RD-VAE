@@ -1,0 +1,18 @@
+# configs/eval/default.yaml
+# Knobs for `scripts/evaluate.py`. The data + model architecture are read
+# from `<run_dir>/.hydra/config.yaml` (the snapshot saved by the P3 run);
+# only the eval-specific values below are taken from this file.
+
+run_dir: ???                  # required: pass at CLI, e.g.
+                               #   bash scripts/evaluate.sh eval.run_dir=outputs/.../...
+
+# Reconstruction-MSE fidelity: number of ε draws averaged per test point
+# (doc §6.3 prescribes ≥ 50).
+n_z_samples: 50
+
+# Representative β values for the 4-panel spatial plots (Plots 4 and 5).
+# Each is snapped to the nearest available β in the loaded run.
+representative_betas: [1.0e-3, 1.0e-2, 1.0e-1, 1.0]
+
+# MMD bootstrap cap: random sub-sample size used per side.
+mmd_n_samples: 1000

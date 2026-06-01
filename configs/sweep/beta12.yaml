@@ -1,0 +1,17 @@
+# configs/sweep/beta12.yaml
+# The 12-value beta grid from docs/agent_summaries/rd_analysis_updated.md §6.2.
+# Used by scripts/train_sweep.py to drive the R-D Pareto trace.
+
+betas:
+  - 1.0e-5
+  - 1.0e-4
+  - 3.0e-4
+  - 1.0e-3
+  - 3.0e-3
+  - 1.0e-2
+  - 3.0e-2
+  - 0.1
+  - 0.3
+  - 1.0
+  - 3.0
+  - 10.0

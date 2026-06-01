@@ -1,0 +1,28 @@
+# configs/config.yaml — top-level Hydra entry point.
+#
+# Composition: each group selects one preset by default; override at the
+# command line, e.g.
+#   python scripts/train_sweep.py train.lr=5e-4 sweep=beta12
+#
+# To swap the data preset (e.g., a future SBM graph):
+#   python scripts/train_sweep.py data=sbm_N100_K15
+
+defaults:
+  - data: sensor_N100_K15
+  - model: default
+  - train: default
+  - sweep: beta12
+  - eval: default
+  - _self_
+
+# Top-level overrides applied last (after all group composition).
+seed: 42
+device: cuda            # set to "cpu" to force CPU; runtime falls back if no GPU.
+output_dir: ${hydra:runtime.output_dir}
+
+hydra:
+  run:
+    dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: outputs/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}

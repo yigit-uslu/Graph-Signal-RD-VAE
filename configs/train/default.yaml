@@ -1,0 +1,23 @@
+# configs/train/default.yaml
+# Training settings shared across all betas in the sweep.
+# Matches docs/agent_summaries/rd_analysis_updated.md §6.2 / §9.3.
+
+batch_size: 250         # divides n_train=2000 evenly → exactly 8 batches/epoch, no remainder
+lr: 2.0e-3              # sqrt-rule scaling for the ~4× batch size bump (was 1e-3 at bs=64).
+epochs: 1000            # bumped from 500 — small-β tail still benefits from longer training.
+warmup_epochs: 50       # linear beta-annealing window (Bowman et al. 2016).
+grad_clip: 1.0          # max norm for gradient clipping.
+
+# Learning-rate schedule (post-warmup): cosine decay from `lr` to `lr * lr_decay_final_factor`
+# over the full `epochs` horizon. Tames the late-stage gradient-norm oscillation observed
+# at moderate β when `lr` stays at its initial value through end of training.
+lr_decay: cosine
+lr_decay_final_factor: 0.1
+
+# Per-batch logging cadence (batches between logs); 0 disables.
+log_every: 50
+
+# Checkpoint policy: save the model with lowest validation total loss.
+checkpoint:
+  save_best: true
+  filename_template: "model_beta_{beta:.0e}.pt"

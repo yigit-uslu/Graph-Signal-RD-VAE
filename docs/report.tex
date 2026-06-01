@@ -1,0 +1,426 @@
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx}
+\usepackage[svgnames]{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[authoryear,round]{natbib}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{array}
+
+\graphicspath{{figures/}{../outputs/2026-05-10/16-22-50/plots/}{../outputs/2026-05-10/16-22-50/diagnostics/}}
+
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\Bern}{\mathrm{Bern}}
+\newcommand{\Tr}{\operatorname{tr}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Norm}{\mathcal{N}}
+\newcommand{\Rate}{\mathcal{R}}
+\newcommand{\Dist}{\mathcal{D}}
+\newcommand{\Loss}{\mathcal{L}}
+\newcommand{\bbq}{\bar{q}}
+\newcommand{\bbp}{\bar{p}}
+\newcommand{\sigmin}{\sigma_{\min}}
+\newcommand{\Uk}{U_K}
+\newcommand{\UkS}{U_K|_S}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{A Rate--Distortion View of Learned Node Sampling on Graphs}
+
+\author{Yigit Berkay Uslu\\
+Department of Electrical and Systems Engineering\\
+University of Pennsylvania\\
+\texttt{ybuslu@seas.upenn.edu}}
+
+\date{May 11, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study a single-level graph U-Net variational autoencoder (VAE) with a TopK pooling stage and a Gaussian bottleneck applied to bandlimited signals on a fixed graph. The Stage-A training objective $\Loss_\beta = \Loss_\mathrm{rec} + \beta\,\Loss_\mathrm{feat}$ is, term-for-term, the variational rate--distortion (R--D) Lagrangian of \citet{alemi2018}, with a per-node $p_v$-weighting that admits an exact spike-and-slab interpretation. Sweeping $\beta$ over four orders of magnitude traces the model-realisable R--D region. We make three observations. \emph{First}, the empirical $\beta$-parametric trace is non-monotone in distortion---reconciled with Shannon's $R(D)$ via the \citet{hoffman2016} aggregate-posterior decomposition $\Rate = I_q(X;Z) + \KL(\bbq \| p)$, which shows that $\beta$ simultaneously narrows the bottleneck and pulls the aggregate posterior onto the prior. \emph{Second}, at moderate $\beta$ the learned soft selection $\bbp$ converges, in rank and in Jaccard overlap, to the classical leverage scores $\ell$ of \citet{anis2016}; the induced sampling set $S$ remains a valid uniqueness set ($\sigmin(\UkS) > 0$) throughout the moderate-rate regime. \emph{Third}, distortion and spectral alignment co-improve, both governed by $\sigmin(\UkS)$. Together, these results show that classical bandlimited graph signal sampling theory falls out of a $\beta$-VAE when rate pressure is applied---without ever being told about $\Uk$, leverage scores, or recoverability.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+\paragraph{Motivation.}
+Graph signal processing (GSP) supplies a clean classical result for choosing where to observe a signal on a graph. For a $K$-bandlimited signal---i.e., a signal whose graph Fourier expansion is supported on the first $K$ eigenvectors of the graph Laplacian---\citet{anis2016} show that observation on a subset $S$ of nodes uniquely determines the signal everywhere whenever the row-restricted submatrix $\UkS$ has positive smallest singular value $\sigmin(\UkS)$. The standard greedy heuristic for picking $S$ ranks nodes by their \emph{leverage scores} $\ell_v = \sum_{k=1}^K u_k(v)^2$, which measure how much energy the top-$K$ bandlimited eigenvectors carry at node $v$ \citep{tanaka2020}. The procedure is principled, well-conditioned, and worst-case optimal over the bandlimited class.
+
+A complementary line of work---machine-learned graph signal compression with $\beta$-VAEs \citep{higgins2017,kingma2014}---also reduces a graph signal to a small set of node-attached latents. The architecture used in this work places TopK pooling \citep{gao2019} before a per-node Gaussian bottleneck: from each of $N$ input nodes, a continuous-relaxation pooling step produces soft selection scores $p \in [0,1]^N$, and a Gaussian factor $\Norm(\mu_v, \sigma_v^2 I)$ is fitted at each retained node $v$. The natural question is whether the learned selection $p$ \emph{rediscovers} the classical leverage-score sampling rule when trained purely on reconstruction with a KL regularizer---and, if so, how the learned selection behaves across the full rate--distortion sweep.
+
+\paragraph{Contributions.}
+We answer this question affirmatively for synthetic $K$-bandlimited signals on a random sensor graph. Concretely:
+\begin{itemize}[leftmargin=*,topsep=0.2em,itemsep=0.2em]
+\item We formalise the $p_v$-weighted KL of the architecture as the expected description cost of a spike-and-slab code over node selection (\Cref{sec:beta-vae,sec:rd}), giving a unified information-theoretic reading of TopK + Gaussian-head pooling.
+\item We empirically show that the $\beta$-parametric R--D trace is \emph{non-monotone} in distortion (\Cref{sec:rd-empirical}), and resolve the apparent tension with Shannon's monotone $R(D)$ via the \citet{hoffman2016} decomposition: $\beta$ controls two distinct quantities---the genuine mutual information $I_q(X;Z)$ and the prior-mismatch term $\KL(\bbq\|p)$---of which only the first is monotonically beneficial.
+\item We measure the alignment between the learned soft selection $\bbp$ and the classical leverage scores $\ell$ via Spearman rank correlation, Jaccard overlap, and the recoverability quantity $\sigmin(\UkS)$ (\Cref{sec:spectral-alignment}). All three metrics agree on a moderate-$\beta$ ``sweet spot'' at which the learned set coincides with the classical near-optimum.
+\item We interpret the empirically observed co-improvement of distortion and spectral alignment through the common dependence of both on $\sigmin(\UkS)$.
+\end{itemize}
+
+\paragraph{Related work.}
+The R--D reading of $\beta$-VAEs originates with \citet{alemi2018}, who give the variational R--D Lagrangian and its parametric upper/lower bounds. \citet{higgins2017,burgess2018} use $\beta$ empirically to walk the R--D curve and identify the two-role nature of $\beta$ (capacity narrowing + posterior shaping). \citet{hoffman2016} provide the ``ELBO surgery'' decomposition $\Rate = I_q(X;Z) + \KL(\bbq\|p)$ that is central to our story. The information-bottleneck viewpoint of \citet{tishby1999} provides the principal-axis interpretation of the same Lagrangian. On the GSP side, the bandlimited graph signal sampling theory developed by \citet{pesenson2008}, \citet{anis2016} and surveyed by \citet{tanaka2020} provides the classical baseline against which we compare. The TopK pooling primitive itself is due to \citet{gao2019} (gPool/gUnpool). Graph Information Bottleneck approaches \citep{wu2020} parallel our decomposition but operate on node classification rather than signal reconstruction. Asymptotic posterior-collapse thresholds for $\beta$-VAEs are analyzed by \citet{ichikawa2023}, providing the theoretical backdrop for the large-$\beta$ regime we observe empirically.
+
+\section{Mathematical Formulation of the \texorpdfstring{$\beta$}{beta}-VAE}\label{sec:beta-vae}
+
+We work with a fixed graph $G = (V, E)$ on $N$ nodes and consider graph signals $x_0 \in \R^{N \times F}$ drawn i.i.d.\ from a data distribution $p_d(x_0)$. The encoder $E_\phi : \R^{N \times F} \to (\R^{N' \times C'})^2 \times [0,1]^N$ is a stack of graph convolutional layers, a TopK pooling stage that produces selection scores $p \in [0,1]^N$ and selects $N' \ll N$ nodes, and a Gaussian head that emits per-retained-node parameters $(\mu_v, \log \sigma_v^2)$. The decoder $D_\psi$ scatters a latent $z \in \R^{N' \times C'}$ back to $\R^{N \times F}$ via zero-fill at unselected nodes followed by graph convolutions on the full graph. The Stage-A training objective is
+\begin{equation}\label{eq:stage-a}
+\Loss_\beta(\phi,\theta) \;=\; \underbrace{\E_{p_d}\!\big[\|x_0 - \hat{x}_0\|^2\big]}_{\Loss_\mathrm{rec}\,=\,\Dist(\phi,\theta)} \;+\; \beta \cdot \underbrace{\E_{p_d}\!\Big[\textstyle\sum_v p_v \cdot \KL\!\big(\Norm(\mu_v, \sigma_v^2 I)\,\big\|\,\Norm(0,I)\big)\Big]}_{\Loss_\mathrm{feat}\,=\,\Rate(\phi)},
+\end{equation}
+where $\hat{x}_0 = D_\psi(z)$ with $z_v = \mu_v + \sigma_v \odot \varepsilon$, $\varepsilon \sim \Norm(0, I)$, is the reparameterised reconstruction at each retained node. The prior is $p(z) = \prod_v \Norm(0, I)$. The selection score $p_v$ is the sigmoid-gated TopK score from the pooling layer; the gradient flows through $p_v$ into both the pooling projection vector and the post-pool feature path.
+
+\subsection{Connection to Rate--Distortion Theory}\label{sec:rd}
+
+\paragraph{Variational R--D Lagrangian.}
+With Gaussian likelihood $p_\theta(x_0 \mid z) = \Norm(D_\psi(z), \sigma_x^2 I)$, the per-sample negative ELBO is
+\begin{equation}
+-\mathrm{ELBO}(x_0) \;=\; \tfrac{1}{2\sigma_x^2}\|x_0 - \hat{x}_0\|^2 \;+\; \sum_v \KL\!\big(\Norm(\mu_v, \sigma_v^2 I) \,\big\|\, \Norm(0, I)\big) \;+\; \text{const}.
+\end{equation}
+Taking the expectation over $p_d$ and replacing the unit KL weight with $\beta$ yields \cref{eq:stage-a} up to the scalar $1/(2\sigma_x^2)$. \citet{alemi2018} show that for each $\beta > 0$, the optimum $(\Rate(\beta), \Dist(\beta))$ lies on the lower-convex hull of the model-realisable region $\{(\Rate(\phi,\theta), \Dist(\phi,\theta)) : \phi, \theta\}$, with the supporting tangent of slope $-1/\beta$. The Shannon $R(D)$ function---defined as the infimum of $I(X; Z)$ subject to expected distortion $\leq D$---is the lower envelope of this region taken over \emph{all} variational families. The empirical trace produced by sweeping $\beta$ over a finite grid is therefore an upper bound on $R(D)$ tightened by model capacity.
+
+\paragraph{Spike-and-slab decomposition of $\Loss_\mathrm{feat}$.}
+Let $p_v(x_0) \in [0,1]$ be the selection score at node $v$. Introduce a latent Bernoulli gate $b_v \sim \Bern(p_v)$ and define the per-slot posterior as
+\begin{equation}
+q(z_v \mid x_0, b_v) \;=\; \begin{cases}\Norm(\mu_v, \sigma_v^2 I), & b_v = 1, \\ \Norm(0, I), & b_v = 0.\end{cases}
+\end{equation}
+The expected KL under the Bernoulli gate is
+\begin{equation}\label{eq:spike-slab}
+\E_b\!\left[\KL\!\big(q(z \mid x_0, b) \,\big\|\, p(z \mid b)\big)\right] \;=\; \sum_v p_v \cdot \KL\!\big(\Norm(\mu_v, \sigma_v^2 I) \,\big\|\, \Norm(0, I)\big),
+\end{equation}
+which is exactly $\Loss_\mathrm{feat}$ in \cref{eq:stage-a}. Three equivalent readings follow:
+\begin{description}[leftmargin=1.2em,labelsep=0.4em,topsep=0.2em,itemsep=0.1em]
+\item[Coding-theoretic.] Expected description length under stochastic node selection: an unselected node contributes zero rate, and the model pays only for nodes that carry signal-specific information.
+\item[Information bottleneck.] An upper bound on $I(x_0;\, z, b)$, the information passed through the latent--gate pair about the input.
+\item[Mixture coding.] The rate of a two-component mixture code---prior vs.\ encoded Gaussian---selected by a Bernoulli gate, structurally identical to spike-and-slab dropout \citep{louizos2017}.
+\end{description}
+The encoder thus jointly sparsifies the gate ($p_v \to 0$ where information is redundant) and tightens the Gaussian factor ($\mu_v, \sigma_v^2$) where the gate stays on. The empirical ordering of these two effects across $\beta$ is one of our diagnostics (\Cref{sec:active-nodes}).
+
+\subsection{Aggregate-Posterior Decomposition and the Information Bottleneck}\label{sec:agg-posterior}
+
+\paragraph{Hoffman--Johnson identity.}
+Let $\bbq(z) = \E_{p_d}[q_\phi(z \mid x_0)]$ denote the aggregate posterior \citep{hoffman2016}. The rate term decomposes as
+\begin{equation}\label{eq:hj}
+\Rate \;=\; \E_{p_d}\!\big[\KL(q_\phi(z \mid x_0) \,\|\, p(z))\big] \;=\; \underbrace{I_q(X; Z)}_{\text{useful information}} \;+\; \underbrace{\KL(\bbq(z)\,\|\,p(z))}_{\text{prior mismatch}}.
+\end{equation}
+The first term is the mutual information between input and latent under the encoder; it is the \emph{genuine} information content of the bottleneck, in nats. The second term is non-negative and captures only how far the marginal distribution of latents is from the prior---it is rate ``spent'' without transmitting any information about $x_0$. Both terms are non-negative and observable on the test set; their separate evolution across $\beta$ is what reveals the two-role nature of $\beta$.
+
+\paragraph{Information bottleneck connection.}
+\citet{tishby1999} formulate the IB Lagrangian as $\Loss_\mathrm{IB} = -I(Z; Y) + \beta\, I(X; Z)$ where $Y$ is a task-relevance variable. In a VAE the reconstruction $\hat{x}_0$ plays the role of $Y$: the negative log-likelihood $\E_{p_d}[\KL(p_d(x_0) \| p_\theta(x_0 \mid z))]$ is, up to an entropy term that does not depend on $\phi, \theta$, the negative of $I(Z; X)$ \emph{under the decoder}. The $\beta$ in \cref{eq:stage-a} and the $\beta$ in IB are the same Lagrange multiplier in two different parametrisations of the same problem.
+
+\paragraph{Regimes of $\beta$.}
+A schematic of the asymptotic behaviour is given in \Cref{tab:beta-regimes}. As $\beta$ grows from zero, the model first reorganises rate (lowering $\KL(\bbq\|p)$ at fixed $I_q$), then sacrifices information ($I_q$ drops). The cross-over is the regime in which spectral alignment is highest, as we will see.
+
+\begin{table}[t]
+\centering
+\caption{Asymptotic regimes of the $\beta$-VAE objective in \cref{eq:stage-a}, in the Hoffman--Johnson parametrisation.}
+\label{tab:beta-regimes}
+\begin{tabular}{lll}
+\toprule
+$\beta$ regime & Rate behaviour & Distortion behaviour \\
+\midrule
+$\beta \to 0$ & $\Rate \to \infty$, $\KL(\bbq\|p) \gg I_q$ & $\Dist \to \Dist_{\min}$, decoder over-fits \\
+moderate ($10^{-2}$--$10^{-1}$) & $\KL(\bbq\|p) \to 0$, $I_q$ retained & $\Dist$ near $\Dist_{\min}$ \\
+large ($\beta \geq 1$) & $I_q \to 0$, posterior collapse & $\Dist$ grows; decoder outputs the mean \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Classical Graph Signal Sampling}\label{sec:sampling}
+
+We briefly review the classical theory against which the learned selection will be compared. The exposition follows \citet{anis2016} and \citet{tanaka2020}.
+
+\paragraph{Bandlimited signals.}
+Let $G = (V, E)$ be a connected weighted graph on $|V| = N$ nodes with combinatorial Laplacian $L = D - W$, where $W$ is the weighted adjacency matrix and $D = \mathrm{diag}(W \mathbf{1})$ is the degree matrix. The Laplacian admits an eigendecomposition $L = U \Lambda U^\top$ with $\Lambda = \mathrm{diag}(\lambda_1, \dots, \lambda_N)$, $0 = \lambda_1 \leq \dots \leq \lambda_N$, and $U = [u_1, \dots, u_N]$ orthonormal. The columns $u_k$ are the graph Fourier basis; $\lambda_k$ measures the smoothness of $u_k$ over the graph. A signal $x_0 \in \R^N$ is \emph{$K$-bandlimited} if $x_0 \in \mathrm{span}(\Uk)$ where $\Uk = [u_1, \dots, u_K] \in \R^{N \times K}$, equivalently $x_0 = \Uk \alpha$ for some $\alpha \in \R^K$.
+
+\paragraph{Uniqueness condition.}
+Given a sampling set $S \subset V$ with $|S| = M \geq K$, let $\UkS \in \R^{M \times K}$ denote the submatrix of $\Uk$ with rows indexed by $S$.
+
+\begin{theorem}[\citealp{anis2016}]\label{thm:ago}
+A $K$-bandlimited signal $x_0 = \Uk \alpha$ is uniquely recoverable from its samples $\{x_0(v)\}_{v \in S}$ if and only if
+\begin{equation}\label{eq:sigmin}
+\sigmin(\UkS) \;>\; 0,
+\end{equation}
+where $\sigmin(\cdot)$ denotes the smallest singular value. In that case the recovery is given by the linear pseudoinverse $\hat{\alpha} = (\UkS)^\dagger x_0|_S$ and $\hat{x}_0 = \Uk \hat{\alpha}$.
+\end{theorem}
+
+\noindent The quantity $\sigmin(\UkS)$ is simultaneously a recoverability criterion (binary, via \cref{eq:sigmin}) and a stability criterion: $1/\sigmin(\UkS)$ controls the worst-case amplification of noise in the recovery, and a $\sigmin$-maximising sampling set is robust to additive perturbations.
+
+\paragraph{Leverage scores.}
+Direct maximisation of $\sigmin(\UkS)$ over subsets of size $M$ is combinatorial. The standard tractable surrogate ranks nodes by their \emph{leverage scores}
+\begin{equation}\label{eq:leverage}
+\ell_v \;=\; \sum_{k=1}^K u_k(v)^2 \;=\; \big[\Uk \Uk^\top\big]_{vv},
+\end{equation}
+which sum the squared values of the top-$K$ Fourier modes at node $v$. The leverage score has a direct interpretation: $\ell_v$ is the diagonal of the orthogonal projector onto $\mathrm{span}(\Uk)$ evaluated at $v$, so high-leverage nodes are precisely the nodes that the bandlimited subspace ``sees'' most. Picking the top-$M$ nodes by $\ell_v$ produces a sampling set whose $\sigmin(\UkS)$ is, empirically, close to the unconstrained optimum, and is a standard baseline in the GSP sampling literature.
+
+\paragraph{Bridge to the learned selection.}
+TopK pooling \citep{gao2019} computes scores $p_v = \sigma(h_v^\top w / \|w\|)$ from encoded features $h_v$ and retains the nodes with the top $\lceil rN \rceil$ scores. Because $p_v$ is continuous in the encoder parameters, gradient descent on \cref{eq:stage-a} can shape $p$ to be supported on any subset $S \subset V$. The bridge to classical theory is then sharp: does the trained $\bbp_v = \E_{p_d}[p_v(x_0)]$ rank the nodes the same way as $\ell_v$, and does the induced subset $S_\mathrm{learned} = \{v : \bbp_v \text{ in top } N'\}$ satisfy $\sigmin(\Uk|_{S_\mathrm{learned}}) > 0$?
+
+\section{Experiments}\label{sec:experiments}
+
+\subsection{Architecture}\label{sec:arch}
+
+The model is a single-level graph U-Net with TopK pooling, a Gaussian bottleneck, and zero-fill unpooling. \Cref{fig:arch} gives the schematic; full layer dimensions are listed below.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{architecture.pdf}
+\caption{Architecture of the graph-signal $\beta$-VAE. The encoder (purple) maps the input signal $x_0$ through two graph convolutional layers on $G$, a TopK pooling stage that produces soft selection scores $p_v \in [0,1]$ and retains $N' = 20$ nodes, and a final GCN on the densified subgraph $(I+A)^p$ followed by a per-node Gaussian head $(\mu_v, \log \sigma_v^2)$. The bottleneck (green) draws $z_v = \mu_v + \sigma_v \odot \varepsilon$. The decoder (brown) lifts $z$ to width 64, scatters via zero-fill back to $N=100$ nodes, and applies two GCNs and an MLP head to produce the reconstruction $\hat{x}_0$. No skip connections are used: every bit of information about $x_0$ flows through the bottleneck. The bottom equation gives the Stage-A loss.}
+\label{fig:arch}
+\end{figure}
+
+\begin{itemize}[leftmargin=*,topsep=0.2em,itemsep=0.1em]
+\item \textbf{Encoder.} Two graph convolutional layers $\mathrm{GCNConv}(1, 64) \to \mathrm{GCNConv}(64, 64)$ on the full graph, followed by $\mathrm{TopKPooling}(64, \mathrm{ratio}=0.2)$ producing $N' = 20$ retained nodes and a score vector $p \in [0,1]^N$. A third $\mathrm{GCNConv}(64, 64)$ on the induced densified subgraph $C(I + A)^p C^\top$ (with $p = 1$ giving self-loops plus original edges) refines the post-pool features. Two linear heads $\mu_v = W_\mu h_v$ and $\log \sigma_v^2 = W_{\log \sigma} h_v$ produce the per-node Gaussian parameters at $C' = 16$ dimensions.
+\item \textbf{Bottleneck.} Reparameterised draw $z_v = \mu_v + \sigma_v \odot \varepsilon$ with $\varepsilon \sim \Norm(0, I_{C'})$.
+\item \textbf{Decoder.} $\mathrm{Linear}(16, 64)$ lift; zero-fill scatter $h_\mathrm{full} \in \R^{N \times 64}$ with $h_\mathrm{full}[\mathrm{perm}] = h_\mathrm{lifted}$, all other rows zero; two $\mathrm{GCNConv}(64, 64)$ on the full graph; final $\mathrm{Linear}(64, 1)$ output.
+\item \textbf{No skip connections.} The unpool path receives only $z$. Adding $h_\mathrm{enc}[\mathrm{perm}]$ as a skip would let the decoder bypass the bottleneck and drive the KL to zero, destroying the R--D trade-off.
+\end{itemize}
+
+The total parameter count is approximately 26K, dominated by the four GCN layers.
+
+\subsection{Synthetic Dataset}\label{sec:dataset}
+
+\paragraph{Graph.} A PyGSP \texttt{Sensor} graph with $N = 100$ nodes uniformly placed in $[0,1]^2$ and $k=8$ nearest-neighbour edges (fixed \texttt{seed=0}). The graph is connected and well-conditioned; the same topology is used across splits.
+
+\paragraph{Signals.} The Fourier basis $U$ and eigenvalues $\{\lambda_k\}$ are computed once via \texttt{G.compute\_fourier\_basis()}. Each sample is drawn as
+\begin{equation}
+x_0 \;=\; \Uk \alpha, \qquad \alpha \sim \Norm(0, I_K), \qquad K = 15,
+\end{equation}
+so each sample lives on a $K$-dimensional subspace of $\R^N$. We use $2000 / 500 / 500$ train/val/test samples with disjoint seeds to prevent leakage. Leverage scores $\ell_v$, eigenvectors $\Uk$, and the densified adjacency $(I+A)^p$ are precomputed and shared across all samples.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.65\textwidth]{signals_beta_1e-01.png}
+\caption{Example $K$-bandlimited graph signals on the PyGSP sensor graph ($N=100$). Each panel shows one signal $x_0 = \Uk \alpha$ on the same graph; node colour encodes signal value, and node position is the planar embedding used to build the graph. The reconstruction $\hat{x}_0$ from the $\beta = 10^{-1}$ model is shown below each input.}
+\label{fig:signals}
+\end{figure}
+
+\subsection{Training Pipeline}\label{sec:training}
+
+\paragraph{Optimisation.} Adam with initial learning rate $2 \times 10^{-3}$, batch size 250, cosine decay to $0.1 \times$ the initial rate over 1000 epochs. Gradient norm clipped to $1.0$.
+
+\paragraph{$\beta$-annealing.} Following \citet{bowman2016}, $\beta$ is linearly ramped from $0$ to its target value over the first 50 epochs. Without annealing, a large target $\beta$ on epoch 0 instantly collapses the posterior before the encoder has learned useful features.
+
+\paragraph{$\beta$ sweep.} We train one model per $\beta \in \{10^{-5}, 10^{-4}, 3 \times 10^{-4}, 10^{-3}, 3 \times 10^{-3}, 10^{-2}, 3 \times 10^{-2}, 10^{-1}, 3 \times 10^{-1}, 1, 3, 10\}$. Each run takes approximately 6--8 minutes on a single RTX 3090; the full sweep completes in roughly 90 minutes.
+
+\paragraph{Training diagnostics.} \Cref{fig:training} shows the four canonical training-time signals at $\beta = 10^{-1}$ (the empirical sweet spot). The $\beta$-schedule (top-left) is the linear ramp followed by the constant phase; the reconstruction loss (top-right) decreases monotonically and plateaus by epoch $\sim 400$; the rate (bottom-left) tracks the $\beta$ ramp during warmup and stabilises afterwards; gradient norms (bottom-right) decay smoothly as the cosine LR decays.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{diagnostics_beta_1e-01.png}
+\caption{Training diagnostics for the $\beta = 10^{-1}$ model. All four panels are healthy: clean $\beta$ annealing, monotone reconstruction-loss decay, stable rate after warmup, and gradient norms that decrease as cosine LR decays. Diagnostics at extreme $\beta$ (not shown) are similar but with the rate either inflated ($\beta \to 0$) or collapsed to zero ($\beta \geq 1$).}
+\label{fig:training}
+\end{figure}
+
+\subsection{Empirical Rate--Distortion Trace}\label{sec:rd-empirical}
+
+We evaluate each trained model on the test set, reporting $\Dist(\beta) = \E[\|x_0 - \hat{x}_0\|^2]$ (averaged over 50 reparameterisation draws per test point to reduce sampling noise) and $\Rate(\beta) = \E[\sum_v p_v \KL_v]$ in nats.
+
+\Cref{fig:rd-curve} plots $(\Rate(\beta), \Dist(\beta))$ for the 12 trained models, with $\beta$ annotated at each point. The trace bends back on itself: distortion drops monotonically as $\beta$ increases from $10^{-5}$ to approximately $10^{-1}$, then rises sharply for $\beta \geq 1$. The non-monotonicity is not a violation of Shannon's $R(D)$---which is provably convex and non-increasing---because the empirical trace is the $\beta$-parametric curve through achievable points, not the lower envelope.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.65\textwidth]{01_rd_curve.png}
+\caption{Empirical $\beta$-parametric R--D trace. Each point is one trained model; annotations give the value of $\beta$. The trace is monotonically decreasing through the rate-rich regime ($\beta \lesssim 10^{-1}$) and turns back at large $\beta$ (posterior collapse). This bending is consistent with $\beta$ playing two distinct roles, as analysed in \Cref{sec:two-roles}.}
+\label{fig:rd-curve}
+\end{figure}
+
+\subsection{$\beta$ Has Two Distinct Roles}\label{sec:two-roles}
+
+Plotting $\Rate$ and $\Dist$ separately against $\beta$ (\Cref{fig:beta-vs-rd}) makes the structure of \Cref{fig:rd-curve} explicit. The rate is cleanly monotone---larger $\beta$ shrinks the bottleneck width as expected. The distortion, however, is \emph{U-shaped}: it falls through small to moderate $\beta$, hits a minimum near $\beta = 10^{-1}$, and rises sharply for $\beta \geq 1$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{02_beta_vs_rd.png}
+\caption{Rate (left) and distortion (right) as separate functions of $\beta$. The rate is monotonically decreasing; the distortion is U-shaped with a minimum near $\beta = 10^{-1}$. The two panels together show that $\beta$ is doing two distinct jobs: it narrows the bottleneck (monotonically beneficial for compression) and it pulls the aggregate posterior onto the prior (non-monotonic effect on reconstruction).}
+\label{fig:beta-vs-rd}
+\end{figure}
+
+The resolution of this apparent puzzle is in the Hoffman--Johnson decomposition \cref{eq:hj}: $\Rate$ is the sum of $I_q(X;Z)$ and $\KL(\bbq\|p)$, and $\beta$ pressures both. At small $\beta$, most of the rate is misalignment ($\KL(\bbq\|p)$ large, $I_q$ relatively small)---the encoder ``wastes'' bits running $\bbq$ far from the prior. As $\beta$ grows, the model first reduces $\KL(\bbq\|p)$ (cheap rate savings without losing reconstruction), which is why $\Dist$ keeps falling. Past the sweet spot, $I_q$ itself starts shrinking, and reconstruction degrades. This decomposition makes the U-shape predictable rather than mysterious.
+
+\subsection{Aggregate-Posterior Diagnostics}\label{sec:agg-diagnostics}
+
+We estimate $\KL(\bbq\|p)$ by fitting a diagonal Gaussian to the encoded means and variances across the test set, and report $\Rate$, the fitted $\KL(\bbq\|p)$, the residual $I_q = \Rate - \KL(\bbq\|p)$, and a non-parametric $\mathrm{MMD}^2(\bbq, p)$ with RBF kernel and median-heuristic bandwidth (\Cref{fig:agg-posterior}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{03_aggregate_posterior.png}
+\caption{Aggregate-posterior diagnostics as a function of $\beta$. Left: $\KL(\bbq\|p)$ drops from $\sim 7$ nats at $\beta = 10^{-3}$ to $\sim 0.4$ nats at $\beta = 10^{-1}$, accounting for the bulk of the rate savings observed in \Cref{fig:beta-vs-rd}. Right: $\mathrm{MMD}^2(\bbq, p)$ moves in the same direction (from $\sim 0.15$ to $\sim 0.005$), confirming that the aggregate posterior genuinely aligns with the standard Gaussian prior.}
+\label{fig:agg-posterior}
+\end{figure}
+
+Both metrics drop by more than an order of magnitude as $\beta$ moves from $10^{-3}$ to $10^{-1}$. The interpretation is unambiguous: most of the ``rate'' the model is paying at small $\beta$ is mismatch, not information. The reorganisation of rate from misalignment to information is exactly what drives the U-shape in $\Dist$.
+
+\subsection{Spectral Alignment}\label{sec:spectral-alignment}
+
+We now turn to the central question of the report. For each trained model we compute the mean selection score $\bbp_v = \E_{p_d}[p_v(x_0)]$ across the test set, and compare $\bbp$ to the leverage score vector $\ell$ defined in \cref{eq:leverage}. Three alignment metrics are reported:
+\begin{enumerate}[leftmargin=*,topsep=0.2em,itemsep=0.1em]
+\item Spearman rank correlation $\rho(\bbp, \ell)$: how closely does the learned soft selection rank nodes the way classical theory does?
+\item Jaccard overlap of the top-$N'$ sets: $J = |S_\mathrm{learned} \cap S_\mathrm{leverage}| / |S_\mathrm{learned} \cup S_\mathrm{leverage}|$.
+\item $\sigmin(\Uk|_{S_\mathrm{learned}})$: is the learned set itself a valid uniqueness set under \Cref{thm:ago}?
+\end{enumerate}
+
+\Cref{fig:spectral-alignment} shows all three metrics as a function of $\beta$. At very small $\beta$ ($10^{-5}$--$10^{-4}$), all three are low: the encoder has no rate pressure and selects redundant nodes. As $\beta$ enters the moderate regime, all three metrics climb together to a peak near $\beta = 10^{-1}$ ($\rho \approx 0.78$, Jaccard $\approx 0.45$, $\sigmin \approx 0.7$). Past collapse ($\beta \geq 1$), all three drop back as the selection becomes uninformative.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{06_spectral_alignment_vs_beta.png}
+\caption{Spectral alignment between learned $\bbp$ and leverage scores $\ell$ as a function of $\beta$. Left: Spearman rank correlation $\rho$ and Jaccard overlap of the top-20 sets. Both climb from near-zero to a peak in the moderate-$\beta$ regime, then crash at posterior collapse. Right: $\sigmin(\Uk|_S)$ for the learned $S$. Same shape: the learned set remains a valid uniqueness set throughout the moderate-rate regime. Rate pressure forces the encoder onto the Anis--Gadde--Ortega near-optimum.}
+\label{fig:spectral-alignment}
+\end{figure}
+
+The interpretation is direct. Rate pressure forces \emph{efficiency} in the selection. Being efficient on $K$-bandlimited signals on $G$ means maximising $\sigmin(\UkS)$---which is the same quantity that controls reconstruction stability under classical theory. The learned encoder optimises a completely different objective (reconstruction MSE plus KL) but ends up at the same set, because the underlying recoverability is governed by the same singular-value condition.
+
+\subsection{Spectral Co-Alignment at the Sweet Spot}\label{sec:sweet-spot}
+
+We zoom in on the $\beta = 10^{-1}$ sweet-spot model with the three-panel diagnostic shown in \Cref{fig:sweet-spot}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{spectral_beta_1e-01.png}
+\caption{Spectral co-alignment at $\beta = 10^{-1}$. Left and right panels: spatial overlay of learned selection (blue circles, size $\propto \bbp_v$) and leverage scores (orange background, intensity $\propto \ell_v$). Middle panel: rate allocated to each of the top-$K = 15$ Laplacian eigenvectors, $\sum_v \bbp_v u_k(v)^2$, normalised against the uniform reference $\bar p = N'/N = 0.20$. The bars exceed the reference on the higher-frequency modes ($k = 9$--$15$), indicating that the encoder concentrates rate on the modes carrying signal energy under the $K$-bandlimited prior.}
+\label{fig:sweet-spot}
+\end{figure}
+
+\paragraph{Spatial alignment.} The blue circles (learned $\bbp_v$) co-locate with the orange shading (leverage $\ell_v$) at $\rho = +0.784$, consistent with the moderate-$\beta$ peak in \Cref{fig:spectral-alignment}. Visually, the model concentrates selection on nodes near the boundary of the planar embedding---which is exactly where the high-frequency Laplacian eigenvectors of a planar sensor graph reach their largest values.
+
+\paragraph{Spectral allocation.} The middle panel asks a complementary question: how does the rate distribute across frequency \emph{modes}, weighted by the soft selection? The plotted quantity is $\sum_v \bbp_v u_k(v)^2$ for each $k = 1, \dots, 15$, normalised against the uniform-selection baseline $\bar p = 0.20$. The model puts disproportionate weight on the higher-frequency modes ($k = 9$--$15$), where the actual signal energy concentrates under the $\Norm(0, I_K)$ prior on $\alpha$. The encoder is allocating rate to the modes that matter---not because it was told they matter, but because rate pressure forced it to.
+
+\paragraph{Eigenvector overlay.} \Cref{fig:eigvec-overlay} shows the same picture from a different angle: for each of four representative $\beta$ values, the selected nodes are overlaid on the top-$K$ Laplacian eigenvectors. At the sweet spot, the selection markers concentrate on the high-magnitude regions of the eigenvectors---i.e., on the bandlimited subspace itself, not just on its scalar leverage summary.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{05_eigenvector_overlay.png}
+\caption{Eigenvector overlay at four representative $\beta$ values. Background: top-$K = 15$ Laplacian eigenvectors as a node-coloured field (intensity from $\Uk \Uk^\top$). Foreground: learned $\bbp_v$ as blue circles, scaled by $\bbp_v$. The Spearman correlation $\rho(\bbp, \ell)$ is shown in each title. At moderate $\beta$ the blue circles concentrate on the high-energy regions of the bandlimited subspace; at extreme $\beta$ the alignment is lost.}
+\label{fig:eigvec-overlay}
+\end{figure}
+
+\subsection{Selection Maps and Node-Budget Diagnostics}\label{sec:active-nodes}
+
+Two further diagnostics make the sparsification mechanism explicit.
+
+\paragraph{Selection maps.} \Cref{fig:selection-maps} plots the same graph at four $\beta$ values, with node colour encoding $\bbp_v$ and node size encoding the per-node feature magnitude $\E_{x_0}[\|\mu_v\|^2 + \Tr(\sigma_v^2 I)]$. At small $\beta$, many nodes are selected and carry rich features; at moderate $\beta$, the selection concentrates on a compact set; at large $\beta$, all features collapse toward the prior.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{04_selection_maps.png}
+\caption{Selection maps at four representative $\beta$ values. Colour: mean selection score $\bbp_v$ (white-to-blue). Size: mean per-node feature magnitude $\E[\|\mu_v\|^2 + \Tr(\sigma_v^2 I)]$. At small $\beta$ the selection is dense and features are large; at moderate $\beta$ the selection sparsifies and concentrates on the high-leverage nodes; at large $\beta$ features collapse toward the prior.}
+\label{fig:selection-maps}
+\end{figure}
+
+\paragraph{Active-node fraction and per-node KL.} The two-axis plot in \Cref{fig:active-nodes} shows the fraction of ``active'' nodes ($\bbp_v > 0.5$) on the left axis and the mean $p_v$-weighted KL on the right. The encoder first drops nodes ($p_v \to 0$ on marginal nodes, which is cheaper than encoding their features), and only then compresses the remaining features. This ordering---first sparsify the gate, then tighten the Gaussian---is the empirical realisation of the joint sparsification mechanism predicted by \cref{eq:spike-slab}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.7\textwidth]{07_active_nodes_and_budget.png}
+\caption{Active-node fraction ($\bbp_v > 0.5$, left axis) and mean $p_v$-weighted KL (right axis) as functions of $\beta$. The active fraction decreases first, then the per-node KL---the encoder gates out marginal nodes before compressing the remaining ones, consistent with the joint sparsification implied by \cref{eq:spike-slab}.}
+\label{fig:active-nodes}
+\end{figure}
+
+\subsection{Reconstruction Quality at the Sweet Spot}\label{sec:reconstruction}
+
+A final sanity check: the reconstructions $\hat{x}_0$ at $\beta = 10^{-1}$ visually match the input $x_0$ on test signals despite the model using only $N' = 20$ retained nodes out of $N = 100$ (\Cref{fig:signals}, repeated for emphasis). The compression is therefore not trading away reconstruction quality: the moderate-$\beta$ regime achieves $5\times$ node-count reduction with only a $\sim 4\%$ relative MSE. For comparison, the $\beta = 1$ model produces mean-only outputs---it has entered posterior collapse and reconstructs the conditional mean across all inputs.
+
+\section{Conclusions}\label{sec:conclusions}
+
+We have shown that a graph-signal $\beta$-VAE with TopK pooling and a per-node Gaussian bottleneck, trained on $K$-bandlimited synthetic signals on a fixed sensor graph, rediscovers classical leverage-score sampling without ever being told about $\Uk$, $\sigmin$, or the bandlimited subspace. The three principal findings are:
+\begin{enumerate}[leftmargin=*,topsep=0.2em,itemsep=0.2em]
+\item \textbf{Classical sampling theory falls out of a VAE.} At moderate $\beta$ the learned selection $\bbp$ aligns with the classical leverage scores $\ell$ in rank ($\rho \approx 0.78$), in top-$N'$ Jaccard overlap, and in the recoverability quantity $\sigmin(\Uk|_S)$. The model optimises only reconstruction + KL but converges onto the Anis--Gadde--Ortega near-optimum.
+\item \textbf{The R--D trace is non-monotone but Shannon is not violated.} The Hoffman--Johnson decomposition $\Rate = I_q(X;Z) + \KL(\bbq\|p)$ resolves the apparent puzzle: $\beta$ simultaneously narrows the bottleneck (monotone benefit) and pulls $\bbq$ onto the prior (non-monotone benefit). At small $\beta$ most of the rate is misalignment, not information.
+\item \textbf{Distortion and spectral alignment co-improve, governed by $\sigmin(\Uk|_S)$.} The same quantity that controls classical recoverability also controls the model's reconstruction error in the moderate-rate regime. The empirical co-improvement is therefore not coincidental: it is dictated by the geometry of the bandlimited subspace, which the model is forced to respect once rate is constrained.
+\end{enumerate}
+
+\paragraph{Limitations.}
+The R--D curve we report is model-realisable, not Shannon-optimal: with finite encoder/decoder capacity, the trace lies above the true $R(D)$. Estimating the gap would require tighter mutual-information estimators than the diagonal-Gaussian fit used here. The TopK pooling primitive uses a soft-gate trick (multiplying retained features by their sigmoid score), which makes $p_v$ differentiable but the index selection itself is not; for the spike-and-slab formalism to be exact, the gate $b_v$ would need to be sampled stochastically (e.g.\ via Gumbel-Top-$k$ or REBAR). The leverage-score baseline assumes strict $K$-bandlimitedness, which is exactly satisfied for our synthetic dataset but degrades for real signals; an experiment on heat-diffused or otherwise approximately bandlimited signals is left for future work. Finally, $\beta$ and the likelihood variance $\sigma_x^2$ are confounded in the Lagrangian \cref{eq:stage-a}, so reported absolute $\beta$ values are interpretable only up to the choice of $\sigma_x^2 = 1$.
+
+\paragraph{Future work.}
+Three extensions would tighten and broaden the story. First, ablation studies on the bandwidth $K$, the pool ratio $N'/N$, and the latent width $C'$ would map the regime in which spectral alignment holds and identify when the model deviates from classical theory (e.g.\ when $K > N'$). Second, replacing deterministic TopK with a Gumbel-Top-$k$ relaxation or stochastic Bernoulli gating would make the spike-and-slab formalism exact and likely sharpen the alignment metrics. Third, moving beyond the strictly bandlimited class to heat-diffused signals, signals on community-structured graphs (e.g.\ SBM), or piecewise-smooth signals would test the distribution-specific advantage that classical worst-case theory cannot exploit. A complementary direction is the Stage-B problem of \emph{learning} the coarse graph at the bottleneck level---the current architecture uses only the induced subgraph, but the formalism naturally extends to learned coarsening via Kron reduction or attention-based edge weighting.
+
+\bibliographystyle{plainnat}
+\begin{thebibliography}{99}
+
+\bibitem[Alemi et al.(2018)]{alemi2018}
+A.~Alemi, B.~Poole, I.~Fischer, J.~Dillon, R.~A. Saurous, and K.~Murphy.
+\newblock Fixing a broken {ELBO}.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2018.
+
+\bibitem[Anis et al.(2016)]{anis2016}
+A.~Anis, A.~Gadde, and A.~Ortega.
+\newblock Efficient sampling set selection for bandlimited graph signals using graph spectral proxies.
+\newblock \emph{IEEE Transactions on Signal Processing}, 64(14):3775--3789, 2016.
+
+\bibitem[Bowman et al.(2016)]{bowman2016}
+S.~R. Bowman, L.~Vilnis, O.~Vinyals, A.~M. Dai, R.~Jozefowicz, and S.~Bengio.
+\newblock Generating sentences from a continuous space.
+\newblock In \emph{Computational Natural Language Learning (CoNLL)}, 2016.
+
+\bibitem[Burgess et al.(2018)]{burgess2018}
+C.~P. Burgess, I.~Higgins, A.~Pal, L.~Matthey, N.~Watters, G.~Desjardins, and A.~Lerchner.
+\newblock Understanding disentangling in {$\beta$-VAE}.
+\newblock In \emph{NeurIPS Workshop on Learning Disentangled Representations}, 2018.
+
+\bibitem[Gao and Ji(2019)]{gao2019}
+H.~Gao and S.~Ji.
+\newblock Graph {U-Nets}.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2019.
+
+\bibitem[Higgins et al.(2017)]{higgins2017}
+I.~Higgins, L.~Matthey, A.~Pal, C.~Burgess, X.~Glorot, M.~Botvinick, S.~Mohamed, and A.~Lerchner.
+\newblock $\beta$-{VAE}: Learning basic visual concepts with a constrained variational framework.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2017.
+
+\bibitem[Hoffman and Johnson(2016)]{hoffman2016}
+M.~D. Hoffman and M.~J. Johnson.
+\newblock {ELBO} surgery: Yet another way to carve up the variational evidence lower bound.
+\newblock In \emph{NeurIPS Workshop on Advances in Approximate Bayesian Inference}, 2016.
+
+\bibitem[Ichikawa and Hukushima(2023)]{ichikawa2023}
+Y.~Ichikawa and K.~Hukushima.
+\newblock Statistical-mechanical analysis of the rate-distortion function in $\beta$-{VAE}s.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+
+\bibitem[Kingma and Welling(2014)]{kingma2014}
+D.~P. Kingma and M.~Welling.
+\newblock Auto-encoding variational {Bayes}.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2014.
+
+\bibitem[Louizos et al.(2017)]{louizos2017}
+C.~Louizos, K.~Ullrich, and M.~Welling.
+\newblock Bayesian compression for deep learning.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2017.
+
+\bibitem[Pesenson(2008)]{pesenson2008}
+I.~Pesenson.
+\newblock Sampling in {Paley-Wiener} spaces on combinatorial graphs.
+\newblock \emph{Transactions of the American Mathematical Society}, 360(10):5603--5627, 2008.
+
+\bibitem[Tanaka and Eldar(2020)]{tanaka2020}
+Y.~Tanaka and Y.~C. Eldar.
+\newblock Generalized sampling on graphs with subspace and smoothness priors.
+\newblock \emph{IEEE Transactions on Signal Processing}, 68:2272--2286, 2020.
+
+\bibitem[Tishby et al.(1999)]{tishby1999}
+N.~Tishby, F.~C. Pereira, and W.~Bialek.
+\newblock The information bottleneck method.
+\newblock In \emph{Allerton Conference on Communication, Control, and Computing}, 1999.
+
+\bibitem[Wu et al.(2020)]{wu2020}
+T.~Wu, H.~Ren, P.~Li, and J.~Leskovec.
+\newblock Graph information bottleneck.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
+
+\end{thebibliography}
+
+\end{document}

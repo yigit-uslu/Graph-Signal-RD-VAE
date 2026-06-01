@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gsvae"
+version = "0.0.1"
+description = "Graph-Signal VAE: Rate-Distortion analysis with stochastic node selection"
+readme = "README.md"
+requires-python = ">=3.11"
+
+# IMPORTANT: torch / torch_geometric / pygsp / numpy / scipy / matplotlib are
+# managed by conda (see environment.yml). They are intentionally NOT listed
+# here so that `pip install -e .` cannot reinstall or version-bump them.
+# scripts/install.sh uses --no-deps for the same reason.
+dependencies = [
+    "hydra-core>=1.3",
+    "omegaconf>=2.3",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: tests that take more than a few seconds",
+]
+# Silence the documented non-fatal PyG companion warnings (pyg-lib / torch-scatter /
+# torch-cluster / torch-sparse / torch-spline-conv compiled against torch 2.8 but
+# running on torch 2.10 — falls back to native ops). See:
+#   docs/agent_summaries/portable_environment_template_2026-05-10.md
+filterwarnings = [
+    "ignore:An issue occurred while importing:UserWarning:torch_geometric",
+]

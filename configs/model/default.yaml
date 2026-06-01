@@ -1,0 +1,13 @@
+# configs/model/default.yaml
+# Single-pooling-level GCN U-Net with Gaussian bottleneck.
+# Architecture matches docs/agent_summaries/rd_analysis_updated.md §6.1 / §9.2.
+
+in_channels: 1          # F: scalar graph signal.
+hidden: 64              # GCN hidden width.
+latent_dim: 16          # C': bottleneck width per surviving node.
+pool_ratio: 0.2         # N' = pool_ratio * N = 20 retained nodes for N=100.
+
+# Hop radius for the post-pool densified subgraph: enc3 sees C(I+A)^p C^T.
+# p=1 reduces to the doc's self-loops fix (CAC^T + I_{N'}).
+# p=2 adds 2-hop connectivity within retained nodes; recommended if pool_ratio < 0.1.
+subgraph_hop_radius: 1

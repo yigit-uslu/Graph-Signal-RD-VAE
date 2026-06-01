@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual envs (project uses conda; keep just in case)
+.venv/
+venv/
+
+# Tests / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDEs
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project-specific
+# data/        — auto-generated PyG dataset cache
+# outputs/     — Hydra run outputs (checkpoints, plots, history)
+# checkpoints/ — legacy, in case any tooling writes here
+# plots/       — legacy
+data/
+outputs/
+checkpoints/
+plots/
+
+# Hydra
+multirun/
+.hydra/
+
+# LaTeX build artifacts (scoped to docs/ so other .log files are unaffected)
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.fls
+docs/*.fdb_latexmk
+docs/*.synctex.gz
+docs/*.toc
+docs/*.lof
+docs/*.lot
+docs/*.bbl
+docs/*.blg
+docs/*.nav
+docs/*.snm
+docs/*.vrb
+
+# Rendered PDFs at the top of docs/ (figures/*.pdf are still tracked)
+docs/*.pdf
